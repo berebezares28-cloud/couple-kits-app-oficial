@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type ResumenLugar = {
+  fecha: string
+  detalle: { id: string; nombre: string; kits: { id: string; nombre: string; cantidad: number }[] }[]
   lugar: string
   pedidos: number
   sinKits: number
@@ -10,12 +12,15 @@ export type ResumenLugar = {
 
 export async function obtenerResumenPedidos(
   supabase: SupabaseClient,
-  fecha: string
+  fecha: string,
+  hasta: string = fecha
 ): Promise<ResumenLugar[]> {
   const { data: pedidos, error } = await supabase
     .from('pedidos')
-    .select('id, lugar_entrega')
-    .eq('fecha_entrega', fecha)
+    .select('id, nombre, fecha_entrega, lugar_entrega')
+    .gte('fecha_entrega', fecha)
+    .lte('fecha_entrega', hasta)
+    .order('fecha_entrega', { ascending: true }).order('nombre', { ascending: true })
     .in('estatus', ['Pendiente', 'Confirmado'])
     .neq('eliminado', true)
 
@@ -33,16 +38,21 @@ export async function obtenerResumenPedidos(
 
   for (const pedido of pedidos) {
     const lugar = pedido.lugar_entrega?.trim() || 'Sin lugar de entrega'
-    const grupo: ResumenLugar = grupos.get(lugar) ?? {
-      lugar, pedidos: 0, sinKits: 0, kits: [], cantidad: 0
+    const clave = JSON.stringify([pedido.fecha_entrega, lugar])
+    const grupo: ResumenLugar = grupos.get(clave) ?? {
+      fecha: pedido.fecha_entrega, detalle: [], lugar, pedidos: 0, sinKits: 0, kits: [], cantidad: 0
     }
     grupo.pedidos++
     let cantidadPedido = 0
+    const detalle: ResumenLugar['detalle'][number] = { id: pedido.id, nombre: pedido.nombre || 'Sin nombre', kits: [] }
 
     for (const linea of (lineas ?? []).filter((l) => l.pedido_id === pedido.id)) {
       const cantidad = Number(linea.cantidad) || 0
       if (cantidad <= 0) continue
       const kit = Array.isArray(linea.kits) ? linea.kits[0] : linea.kits
+      const item = detalle.kits.find(k => k.id === linea.kit_id)
+      if (item) item.cantidad += cantidad
+      else detalle.kits.push({ id: linea.kit_id, nombre: kit?.nombre || 'Kit sin nombre', cantidad })
       const existente = grupo.kits.find((k) => k.id === linea.kit_id)
       if (existente) existente.cantidad += cantidad
       else grupo.kits.push({
@@ -55,11 +65,12 @@ export async function obtenerResumenPedidos(
     }
 
     if (!cantidadPedido) grupo.sinKits++
-    grupos.set(lugar, grupo)
+    grupo.detalle.push(detalle)
+    grupos.set(clave, grupo)
   }
 
   return Array.from(grupos.values())
-    .sort((a, b) => a.lugar.localeCompare(b.lugar, 'es'))
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.lugar.localeCompare(b.lugar, 'es'))
     .map((grupo) => ({
       ...grupo,
       kits: grupo.kits.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
