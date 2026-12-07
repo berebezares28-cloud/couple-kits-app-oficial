@@ -19,7 +19,7 @@ export default function ExportarResumen({ grupos, desde, hasta }: { grupos: Grup
       if (!ctx) throw new Error('No se pudo generar la imagen.')
       type Linea = { texto: string; tam: number; negrita: boolean; color: string; espacio: number }
       const lineas: Linea[] = []
-      function agregar(texto: string, tam: number, negrita: boolean, color: string, espacio = 0) {
+      const agregar = (texto: string, tam: number, negrita: boolean, color: string, espacio = 0) => {
         ctx!.font = (negrita ? 'bold ' : '') + tam + 'px Arial'
         for (const parrafo of texto.split('\n')) {
           let linea = ''
@@ -52,6 +52,21 @@ export default function ExportarResumen({ grupos, desde, hasta }: { grupos: Grup
         }
       }
       const altoLinea = (l: Linea) => l.tam * 1.4 + l.espacio
+      const dibujar = (contenido: Linea[], alto: number, escala: number) => {
+        canvas.width = Math.ceil(ancho * escala)
+        canvas.height = Math.ceil(alto * escala)
+        ctx!.setTransform(escala, 0, 0, escala, 0, 0)
+        ctx!.fillStyle = '#ffffff'
+        ctx!.fillRect(0, 0, ancho, alto)
+        ctx!.textBaseline = 'top'
+        let y = margen
+        for (const l of contenido) {
+          ctx!.font = (l.negrita ? 'bold ' : '') + l.tam + 'px Arial'
+          ctx!.fillStyle = l.color
+          ctx!.fillText(l.texto, margen, y)
+          y += altoLinea(l)
+        }
+      }
       const nombre = 'entregas-' + desde + '-' + hasta
       if (formato === 'pdf') {
         // Render text in a canvas to preserve accented names and all Unicode characters.
@@ -86,21 +101,7 @@ export default function ExportarResumen({ grupos, desde, hasta }: { grupos: Grup
         link.remove()
         setTimeout(() => URL.revokeObjectURL(url), 30000)
       }
-      function dibujar(contenido: Linea[], alto: number, escala: number) {
-        canvas.width = Math.ceil(ancho * escala)
-        canvas.height = Math.ceil(alto * escala)
-        ctx!.setTransform(escala, 0, 0, escala, 0, 0)
-        ctx!.fillStyle = '#ffffff'
-        ctx!.fillRect(0, 0, ancho, alto)
-        ctx!.textBaseline = 'top'
-        let y = margen
-        for (const l of contenido) {
-          ctx!.font = (l.negrita ? 'bold ' : '') + l.tam + 'px Arial'
-          ctx!.fillStyle = l.color
-          ctx!.fillText(l.texto, margen, y)
-          y += altoLinea(l)
-        }
-      }
+
     } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo descargar el resumen.') }
     finally { setOcupado(false) }
   }
