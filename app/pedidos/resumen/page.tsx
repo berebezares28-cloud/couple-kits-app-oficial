@@ -31,7 +31,15 @@ export default async function ResumenPedidosPage({
   if (fechaValida) {
     try {
       const todos = await obtenerResumenPedidos(supabase, desde, hasta)
-      lugares = Array.from(new Set(todos.map(g => g.lugar))).sort((a,b) => a.localeCompare(b,'es'))
+      const puntos = new Set(todos.map(g => g.lugar))
+      for (let offset = 0; ; offset += 500) {
+        const { data, error: errorLugares } = await supabase.from('pedidos')
+          .select('lugar_entrega').neq('eliminado', true).order('id').range(offset, offset + 499)
+        if (errorLugares) break
+        for (const pedido of data ?? []) puntos.add(pedido.lugar_entrega?.trim() || 'Sin lugar de entrega')
+        if (!data || data.length < 500) break
+      }
+      lugares = Array.from(puntos).sort((a,b) => a.localeCompare(b,'es'))
       grupos = lugar ? todos.filter(g => g.lugar === lugar) : todos
       if (grupos.length) {
         try { disponibilidad = await obtenerDisponibilidadFiguras(supabase) }
