@@ -14,36 +14,35 @@ function fechaHoy() {
 export default async function ResumenPedidosPage({
   searchParams
 }: {
-  searchParams: { fecha?: string | string[] }
+  searchParams: { fecha?: string | string[]; desde?: string; hasta?: string; lugar?: string }
 }) {
   const { client: supabase } = await exigirAppPagina()
 
-  const fecha = typeof searchParams.fecha === 'string' ? searchParams.fecha : fechaHoy()
-  const fechaValida = /^\d{4}-\d{2}-\d{2}$/.test(fecha) &&
-    !Number.isNaN(Date.parse(fecha)) &&
-    new Date(fecha).toISOString().slice(0, 10) === fecha
+  const desde = typeof searchParams.desde === 'string' ? searchParams.desde : typeof searchParams.fecha === 'string' ? searchParams.fecha : fechaHoy()
+  const hasta = typeof searchParams.hasta === 'string' ? searchParams.hasta : desde
+  const lugar = typeof searchParams.lugar === 'string' ? searchParams.lugar : ''
+  const valida = (fecha: string) => /^\d{4}-\d{2}-\d{2}$/.test(fecha) && !Number.isNaN(Date.parse(fecha)) && new Date(fecha).toISOString().slice(0, 10) === fecha
+  const fechaValida = valida(desde) && valida(hasta) && desde <= hasta
   let grupos: ResumenLugar[] = []
+  let lugares: string[] = []
   let disponibilidad = new Map<string, DisponibilidadFigura[]>()
   let errorDisponibilidad = ''
-  let error = fechaValida ? '' : 'Selecciona una fecha válida.'
-
+  let error = fechaValida ? '' : 'Selecciona un rango de fechas válido.'
   if (fechaValida) {
     try {
-      grupos = await obtenerResumenPedidos(supabase, fecha)
+      const todos = await obtenerResumenPedidos(supabase, desde, hasta)
+      lugares = Array.from(new Set(todos.map(g => g.lugar))).sort((a,b) => a.localeCompare(b,'es'))
+      grupos = lugar ? todos.filter(g => g.lugar === lugar) : todos
       if (grupos.length) {
-        try {
-          disponibilidad = await obtenerDisponibilidadFiguras(supabase)
-        } catch {
-          errorDisponibilidad = 'No se pudo verificar el inventario. Intenta de nuevo.'
-        }
+        try { disponibilidad = await obtenerDisponibilidadFiguras(supabase) }
+        catch { errorDisponibilidad = 'No se pudo verificar el inventario. Intenta de nuevo.' }
       }
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'No se pudo cargar el resumen.'
-    }
+    } catch (e) { error = e instanceof Error ? e.message : 'No se pudo cargar el resumen.' }
   }
-
   const totalKits = grupos.reduce((total, grupo) => total + grupo.cantidad, 0)
   const totalPedidos = grupos.reduce((total, grupo) => total + grupo.pedidos, 0)
+  const fechas = Array.from(new Set(grupos.map(g => g.fecha)))
+  const formatoFecha = (fecha: string) => new Date(fecha + 'T12:00:00Z').toLocaleDateString('es-MX', {dateStyle:'full', timeZone:'UTC'})
 
   return (
     <main className="min-h-screen bg-gray-50/70">
@@ -57,15 +56,23 @@ export default async function ResumenPedidosPage({
 
         <div className="rounded-2xl border border-gray-200 bg-white p-4 lg:p-5 shadow-sm mb-5">
           <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-5">
-            <form action="/pedidos/resumen" method="get" className="sm:flex sm:items-end sm:gap-3">
-              <div className="min-w-0 sm:w-48">
-                <label htmlFor="fecha-entrega" className="block text-xs font-semibold text-gray-600 mb-2">Fecha de entrega</label>
-                <input id="fecha-entrega" name="fecha" type="date" required defaultValue={fechaValida ? fecha : ''}
-                  className="block w-full min-w-0 h-11 border border-gray-300 rounded-lg bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#c6302c]/20 focus:border-[#c6302c]" />
+            <form action="/pedidos/resumen" method="get" className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
+              <div>
+                <label htmlFor="desde" className="block text-xs font-semibold text-gray-600 mb-2">Desde</label>
+                <input id="desde" name="desde" type="date" required defaultValue={desde} className="w-full h-11 border border-gray-300 rounded-lg px-3 text-sm" />
               </div>
-              <button type="submit" className="w-full sm:w-auto mt-3 sm:mt-0 h-11 rounded-lg px-5 text-sm font-semibold text-white bg-[#c6302c] hover:bg-[#ab2926] transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c6302c]">
-                Ver resumen
-              </button>
+              <div>
+                <label htmlFor="hasta" className="block text-xs font-semibold text-gray-600 mb-2">Hasta</label>
+                <input id="hasta" name="hasta" type="date" required defaultValue={hasta} className="w-full h-11 border border-gray-300 rounded-lg px-3 text-sm" />
+              </div>
+              <div>
+                <label htmlFor="lugar" className="block text-xs font-semibold text-gray-600 mb-2">Punto de entrega</label>
+                <select id="lugar" name="lugar" defaultValue={lugar} className="w-full h-11 border border-gray-300 rounded-lg px-3 text-sm bg-white">
+                  <option value="">Todos los puntos</option>
+                  {Array.from(new Set([...lugares, ...(lugar ? [lugar] : [])])).map(punto => <option key={punto} value={punto}>{punto}</option>)}
+                </select>
+              </div>
+              <button type="submit" className="self-end h-11 rounded-lg px-5 text-sm font-semibold text-white bg-[#c6302c] hover:bg-[#ab2926]">Generar resumen</button>
             </form>
             {!error && (
               <dl className="grid grid-cols-3 gap-3 border-t border-gray-100 pt-4 xl:border-t-0 xl:pt-0 xl:min-w-[330px]">
@@ -79,7 +86,7 @@ export default async function ResumenPedidosPage({
                 </div>
                 <div className="border-l border-gray-100 pl-4">
                   <dt className="text-[0.65rem] sm:text-xs text-gray-500">Lugares</dt>
-                  <dd className="text-2xl font-bold tabular-nums mt-1">{grupos.length}</dd>
+                  <dd className="text-2xl font-bold tabular-nums mt-1">{new Set(grupos.map(g => g.lugar)).size}</dd>
                 </div>
               </dl>
             )}
@@ -98,13 +105,16 @@ export default async function ResumenPedidosPage({
 
             {grupos.length === 0 && (
               <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-5 py-12 text-center">
-                <p className="font-semibold text-gray-700">Sin pedidos para esta fecha</p>
-                <p className="text-sm text-gray-500 mt-2">No hay pedidos pendientes ni confirmados. Elige otra fecha para consultar sus entregas.</p>
+                <p className="font-semibold text-gray-700">Sin pedidos para estos filtros</p>
+                <p className="text-sm text-gray-500 mt-2">No hay pedidos pendientes ni confirmados. Elige otro rango o punto de entrega.</p>
               </div>
             )}
 
             <div className="space-y-5">
-              {grupos.map((grupo) => (
+              {fechas.map(fecha => (
+                <div key={fecha} className="space-y-4">
+                  <h2 className="text-lg font-bold capitalize text-gray-900">📅 {formatoFecha(fecha)}</h2>
+                  {grupos.filter(g => g.fecha === fecha).map((grupo) => (
                 <section key={grupo.lugar} aria-label={grupo.lugar} className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
                   <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-gray-50/60 px-4 sm:px-5 py-4">
                     <h2 className="flex items-center gap-2 text-base font-bold text-gray-900 min-w-0">
@@ -114,6 +124,10 @@ export default async function ResumenPedidosPage({
                       {grupo.pedidos} {grupo.pedidos === 1 ? 'pedido' : 'pedidos'} <span aria-hidden="true" className="mx-1">·</span> {grupo.cantidad} {grupo.cantidad === 1 ? 'kit' : 'kits'}
                     </p>
                   </header>
+                  <div className="px-4 sm:px-5 py-4 border-b border-gray-100">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-3">Pedidos por persona</h3>
+                    <ul className="space-y-2">{grupo.detalle.map(pedido => <li key={pedido.id} className="text-sm"><Link href={`/pedidos/${pedido.id}`} className="font-semibold text-gray-900 hover:text-[#c6302c]">{pedido.nombre}</Link><p className="text-gray-600">{pedido.kits.map(k => `${k.cantidad} × ${k.nombre}`).join(", ") || "Sin kits asignados"}</p></li>)}</ul>
+                  </div>
                   <div aria-hidden="true" className="hidden md:grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1.8fr)] gap-6 px-5 py-2.5 border-b border-gray-100 text-[0.65rem] font-semibold uppercase tracking-wider text-gray-500">
                     <span>Kit</span><span className="text-center">Cantidad</span><span>Figuras · inventario global</span>
                   </div>
@@ -157,6 +171,8 @@ export default async function ResumenPedidosPage({
                     </p>
                   )}
                 </section>
+                  ))}
+                </div>
               ))}
             </div>
           </>
