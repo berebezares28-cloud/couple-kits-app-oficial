@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import ExportarResumen from './ExportarResumen'
 import { obtenerDisponibilidadFiguras, type DisponibilidadFigura } from '../../../scr/lib/disponibilidadFiguras'
 import { exigirAppPagina } from '../../../scr/lib/appAuth'
 import { obtenerResumenPedidos, type ResumenLugar } from '../../../scr/lib/resumenPedidos'
@@ -103,6 +104,7 @@ export default async function ResumenPedidosPage({
 
         {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p> : (
           <>
+            <ExportarResumen desde={desde} hasta={hasta} grupos={grupos.map(g => ({fecha:g.fecha, lugar:g.lugar, detalle:g.detalle.map(p => ({nombre:p.nombre, kits:p.kits.map(k => ({nombre:k.nombre, cantidad:k.cantidad}))}))}))} />
             <div className="flex items-start gap-3 rounded-xl border border-gray-200 bg-white/70 px-4 py-3 mb-6">
               <span aria-hidden="true" className="shrink-0 mt-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-gray-100 text-xs font-bold text-gray-500">i</span>
               <p className="text-xs leading-relaxed text-gray-500">
